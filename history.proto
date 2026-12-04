@@ -39,13 +39,54 @@ message HistoryRangeResponse {
 
 // The lanes of the entities matching filter within [from, until]: when each
 // was alive, computed from the history without sending every version.
+//
+// Lanes come newest first: by the end of their last alive interval, latest
+// first, then by first_seen, latest first, then by id (a taxonomy lane: by
+// taxonomy). A lane alive nowhere in the range is left out.
+// The limits are the caller's: what it expects to draw (unset, a default that
+// is safe to send). An answer holds at
+// most limit lanes, each with at most children_limit children, each of those
+// with at most children_limit of its own, and each of them at most
+// interval_limit intervals in alive and as many in current.
 message HistoryLanesRequest {
   google.protobuf.Timestamp from = 1;
   google.protobuf.Timestamp until = 2;
   EntityFilter filter = 3;
   HistoryTimeline timeline = 4;
-  // at most this many entities, 0 or more than 500: 500
+  // at most this many lanes, the newest; 0: 500. With by_detector, the lanes
+  // at the top (detectors, and entities produced by none), of however many
+  // entities. The others are on the next page (next_page_token).
   uint32 limit = 5;
+  // the entities a detector produced (see HistoryLane.detector_id) come as
+  // one lane of that detector, with a lane a taxonomy under it (see
+  // HistoryLane.children)
+  bool by_detector = 6;
+  // with by_detector: the detectors whose taxonomy lanes also hold the lanes
+  // of their entities
+  repeated string expand = 7;
+  // at most this many intervals in each of a lane's alive and current; 0:
+  // 1000. Past it, the shortest gaps between its intervals close first, so a
+  // lane is never shown not alive where it was. current stays within alive.
+  uint32 interval_limit = 8;
+  // at most this many children of each lane, the newest; 0: 100. The others
+  // are on the lane's children page (HistoryLane.children_page_token).
+  uint32 children_limit = 9;
+  // the page after a previous answer: its next_page_token, or a lane's
+  // children_page_token (then the lanes are that lane's children). The rest
+  // of the request is as for that answer; limit may differ.
+  string page_token = 10;
+  // the entities whose lanes are sent whatever the limits, in their place
+  // (on every page): with by_detector, in each detector's lane they are in,
+  // their taxonomy lane shown with its entities. Where they are: kept.
+  repeated string keep = 11;
+}
+
+// Where an entity's lane is in a Lanes answer: at the top (detector_id
+// empty), or in that detector's lane, in the lane of that taxonomy.
+message HistoryLanePlace {
+  string entity_id = 1;
+  string detector_id = 2;
+  string taxonomy = 3;
 }
 
 message HistoryInterval {
@@ -57,6 +98,13 @@ message HistoryLane {
   string entity_id = 1;
   // its last label in the range, else its id
   string label = 2;
+  // when it appeared: its Lifetime.from (else fresh) as of its last
+  // version in the range, not clipped to the range. Of a detector's or
+  // taxonomy's lane, its entities' earliest.
+  google.protobuf.Timestamp first_seen = 11;
+  // of a detector's or taxonomy's lane, how many entities it holds (in all,
+  // whatever children_limit)
+  uint32 entities = 12;
   // alive: each version's Lifetime.from (else fresh) to its until, or until
   // the next version takes over or it expires; merged, clipped to the range
   repeated HistoryInterval alive = 3;
@@ -64,13 +112,47 @@ message HistoryLane {
   repeated HistoryInterval current = 4;
   // its last classification.identity in the range, else unset
   ClassificationIdentity identity = 5;
+  // what produced it: its last detection.detectorEntityId in the range, else
+  // its last track.tracker, else empty
+  string detector_id = 6;
+  // its last classification taxonomy in the range (the first with a kind), as
+  // the names of the fields set from ClassificationTaxonomy down, joined by
+  // dots, e.g. "vehicle.unmanned.air"; else empty
+  string taxonomy = 7;
+  // With by_detector, the lanes are one deep: each detector is one lane,
+  // with a lane a taxonomy under it, with the entities under that. A
+  // detector's lane: entity_id is the detector, label its last label in the
+  // range (else, past what the server keeps of the entities that are not
+  // lanes, its label now; else its id), alive and current where any of its
+  // entities was, identity the most severe of theirs, and children a lane a
+  // taxonomy of them, newest first. Its entities are those it produced, and
+  // when it is an entity itself (that matches the filter), that one too: a
+  // detector another produced is in both their lanes. A taxonomy's lane has
+  // detector_id and taxonomy set, no entity_id, and when its detector is
+  // expanded or it holds an entity kept, its entities' lanes as children. A
+  // group's alive, current and identity are of all its entities,
+  // children_limit or not. An entity neither produced by a detector nor one
+  // is a lane at the top.
+  repeated HistoryLane children = 8;
+  // how many children are left out by children_limit, and the page of them:
+  // a request with this as its page_token. Empty when none are.
+  uint32 children_omitted = 9;
+  string children_page_token = 10;
 }
 
 message HistoryLanesResponse {
-  // in order of first appearance
+  // newest first
   repeated HistoryLane lanes = 1;
-  // more entities matched than the limit; the others are left out
-  bool capped = 2;
+  reserved 2;
+  reserved "capped";
+  // how many lanes there are, on every page: at the top, or the children of
+  // the lane paged
+  uint32 total = 3;
+  // the next page: a request with this as its page_token. Empty: none.
+  string next_page_token = 4;
+  // where the lanes of the entities kept are, in the order of keep: one place
+  // each lane of one (none for one alive nowhere in the range)
+  repeated HistoryLanePlace kept = 5;
 }
 
 message HistoryHistogramRequest {
@@ -111,15 +193,20 @@ message HistoryBucket {
   uint32 detections = 3;
   // changes accepted well after they happened
   uint32 late = 4;
-  // the changes by their entity's affiliation: its
-  // classification.identity, else its symbol's standard identity. The
-  // changes with neither are not counted here. On the accepted timeline a
-  // late change is counted here where it happened, not where it arrived.
-  // Files recorded before this was counted have none.
+  // the entities that changed, by affiliation: its classification.identity,
+  // else its symbol's standard identity. An entity is counted once in each
+  // 10s (the recorder's bucket width) it changed in, so a wider bucket sums
+  // them: an entity changing throughout a minute counts 6. An entity of
+  // neither is not counted here; one whose affiliation changed within 10s
+  // is counted in each it had. On the accepted timeline a late change is
+  // counted here where it happened, not where it arrived. Files recorded
+  // before entities were counted count their changes instead; files
+  // recorded before that have none.
   HistoryAffiliationCounts affiliation = 5;
 }
 
-// Changes counted by affiliation, as ClassificationIdentity.
+// Entities (or, in older files, changes) counted by affiliation, as
+// ClassificationIdentity.
 message HistoryAffiliationCounts {
   uint32 pending = 1;
   uint32 unknown = 2;

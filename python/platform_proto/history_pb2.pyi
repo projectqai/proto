@@ -48,17 +48,39 @@ class HistoryRangeResponse(_message.Message):
     def __init__(self, min: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., max: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class HistoryLanesRequest(_message.Message):
-    __slots__ = ("until", "filter", "timeline", "limit")
+    __slots__ = ("until", "filter", "timeline", "limit", "by_detector", "expand", "interval_limit", "children_limit", "page_token", "keep")
     FROM_FIELD_NUMBER: _ClassVar[int]
     UNTIL_FIELD_NUMBER: _ClassVar[int]
     FILTER_FIELD_NUMBER: _ClassVar[int]
     TIMELINE_FIELD_NUMBER: _ClassVar[int]
     LIMIT_FIELD_NUMBER: _ClassVar[int]
+    BY_DETECTOR_FIELD_NUMBER: _ClassVar[int]
+    EXPAND_FIELD_NUMBER: _ClassVar[int]
+    INTERVAL_LIMIT_FIELD_NUMBER: _ClassVar[int]
+    CHILDREN_LIMIT_FIELD_NUMBER: _ClassVar[int]
+    PAGE_TOKEN_FIELD_NUMBER: _ClassVar[int]
+    KEEP_FIELD_NUMBER: _ClassVar[int]
     until: _timestamp_pb2.Timestamp
     filter: _world_pb2.EntityFilter
     timeline: HistoryTimeline
     limit: int
-    def __init__(self, until: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., filter: _Optional[_Union[_world_pb2.EntityFilter, _Mapping]] = ..., timeline: _Optional[_Union[HistoryTimeline, str]] = ..., limit: _Optional[int] = ..., **kwargs) -> None: ...
+    by_detector: bool
+    expand: _containers.RepeatedScalarFieldContainer[str]
+    interval_limit: int
+    children_limit: int
+    page_token: str
+    keep: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, until: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., filter: _Optional[_Union[_world_pb2.EntityFilter, _Mapping]] = ..., timeline: _Optional[_Union[HistoryTimeline, str]] = ..., limit: _Optional[int] = ..., by_detector: bool = ..., expand: _Optional[_Iterable[str]] = ..., interval_limit: _Optional[int] = ..., children_limit: _Optional[int] = ..., page_token: _Optional[str] = ..., keep: _Optional[_Iterable[str]] = ..., **kwargs) -> None: ...
+
+class HistoryLanePlace(_message.Message):
+    __slots__ = ("entity_id", "detector_id", "taxonomy")
+    ENTITY_ID_FIELD_NUMBER: _ClassVar[int]
+    DETECTOR_ID_FIELD_NUMBER: _ClassVar[int]
+    TAXONOMY_FIELD_NUMBER: _ClassVar[int]
+    entity_id: str
+    detector_id: str
+    taxonomy: str
+    def __init__(self, entity_id: _Optional[str] = ..., detector_id: _Optional[str] = ..., taxonomy: _Optional[str] = ...) -> None: ...
 
 class HistoryInterval(_message.Message):
     __slots__ = ("until",)
@@ -68,26 +90,44 @@ class HistoryInterval(_message.Message):
     def __init__(self, until: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., **kwargs) -> None: ...
 
 class HistoryLane(_message.Message):
-    __slots__ = ("entity_id", "label", "alive", "current", "identity")
+    __slots__ = ("entity_id", "label", "first_seen", "entities", "alive", "current", "identity", "detector_id", "taxonomy", "children", "children_omitted", "children_page_token")
     ENTITY_ID_FIELD_NUMBER: _ClassVar[int]
     LABEL_FIELD_NUMBER: _ClassVar[int]
+    FIRST_SEEN_FIELD_NUMBER: _ClassVar[int]
+    ENTITIES_FIELD_NUMBER: _ClassVar[int]
     ALIVE_FIELD_NUMBER: _ClassVar[int]
     CURRENT_FIELD_NUMBER: _ClassVar[int]
     IDENTITY_FIELD_NUMBER: _ClassVar[int]
+    DETECTOR_ID_FIELD_NUMBER: _ClassVar[int]
+    TAXONOMY_FIELD_NUMBER: _ClassVar[int]
+    CHILDREN_FIELD_NUMBER: _ClassVar[int]
+    CHILDREN_OMITTED_FIELD_NUMBER: _ClassVar[int]
+    CHILDREN_PAGE_TOKEN_FIELD_NUMBER: _ClassVar[int]
     entity_id: str
     label: str
+    first_seen: _timestamp_pb2.Timestamp
+    entities: int
     alive: _containers.RepeatedCompositeFieldContainer[HistoryInterval]
     current: _containers.RepeatedCompositeFieldContainer[HistoryInterval]
     identity: _world_pb2.ClassificationIdentity
-    def __init__(self, entity_id: _Optional[str] = ..., label: _Optional[str] = ..., alive: _Optional[_Iterable[_Union[HistoryInterval, _Mapping]]] = ..., current: _Optional[_Iterable[_Union[HistoryInterval, _Mapping]]] = ..., identity: _Optional[_Union[_world_pb2.ClassificationIdentity, str]] = ...) -> None: ...
+    detector_id: str
+    taxonomy: str
+    children: _containers.RepeatedCompositeFieldContainer[HistoryLane]
+    children_omitted: int
+    children_page_token: str
+    def __init__(self, entity_id: _Optional[str] = ..., label: _Optional[str] = ..., first_seen: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., entities: _Optional[int] = ..., alive: _Optional[_Iterable[_Union[HistoryInterval, _Mapping]]] = ..., current: _Optional[_Iterable[_Union[HistoryInterval, _Mapping]]] = ..., identity: _Optional[_Union[_world_pb2.ClassificationIdentity, str]] = ..., detector_id: _Optional[str] = ..., taxonomy: _Optional[str] = ..., children: _Optional[_Iterable[_Union[HistoryLane, _Mapping]]] = ..., children_omitted: _Optional[int] = ..., children_page_token: _Optional[str] = ...) -> None: ...
 
 class HistoryLanesResponse(_message.Message):
-    __slots__ = ("lanes", "capped")
+    __slots__ = ("lanes", "total", "next_page_token", "kept")
     LANES_FIELD_NUMBER: _ClassVar[int]
-    CAPPED_FIELD_NUMBER: _ClassVar[int]
+    TOTAL_FIELD_NUMBER: _ClassVar[int]
+    NEXT_PAGE_TOKEN_FIELD_NUMBER: _ClassVar[int]
+    KEPT_FIELD_NUMBER: _ClassVar[int]
     lanes: _containers.RepeatedCompositeFieldContainer[HistoryLane]
-    capped: bool
-    def __init__(self, lanes: _Optional[_Iterable[_Union[HistoryLane, _Mapping]]] = ..., capped: bool = ...) -> None: ...
+    total: int
+    next_page_token: str
+    kept: _containers.RepeatedCompositeFieldContainer[HistoryLanePlace]
+    def __init__(self, lanes: _Optional[_Iterable[_Union[HistoryLane, _Mapping]]] = ..., total: _Optional[int] = ..., next_page_token: _Optional[str] = ..., kept: _Optional[_Iterable[_Union[HistoryLanePlace, _Mapping]]] = ...) -> None: ...
 
 class HistoryHistogramRequest(_message.Message):
     __slots__ = ("until", "bucket_ms", "timeline")

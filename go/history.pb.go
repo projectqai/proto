@@ -233,14 +233,47 @@ func (x *HistoryRangeResponse) GetMax() *timestamppb.Timestamp {
 
 // The lanes of the entities matching filter within [from, until]: when each
 // was alive, computed from the history without sending every version.
+//
+// Lanes come newest first: by the end of their last alive interval, latest
+// first, then by first_seen, latest first, then by id (a taxonomy lane: by
+// taxonomy). A lane alive nowhere in the range is left out.
+// The limits are the caller's: what it expects to draw (unset, a default that
+// is safe to send). An answer holds at
+// most limit lanes, each with at most children_limit children, each of those
+// with at most children_limit of its own, and each of them at most
+// interval_limit intervals in alive and as many in current.
 type HistoryLanesRequest struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	From     *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=from,proto3" json:"from,omitempty"`
 	Until    *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=until,proto3" json:"until,omitempty"`
 	Filter   *EntityFilter          `protobuf:"bytes,3,opt,name=filter,proto3" json:"filter,omitempty"`
 	Timeline HistoryTimeline        `protobuf:"varint,4,opt,name=timeline,proto3,enum=world.HistoryTimeline" json:"timeline,omitempty"`
-	// at most this many entities, 0 or more than 500: 500
-	Limit         uint32 `protobuf:"varint,5,opt,name=limit,proto3" json:"limit,omitempty"`
+	// at most this many lanes, the newest; 0: 500. With by_detector, the lanes
+	// at the top (detectors, and entities produced by none), of however many
+	// entities. The others are on the next page (next_page_token).
+	Limit uint32 `protobuf:"varint,5,opt,name=limit,proto3" json:"limit,omitempty"`
+	// the entities a detector produced (see HistoryLane.detector_id) come as
+	// one lane of that detector, with a lane a taxonomy under it (see
+	// HistoryLane.children)
+	ByDetector bool `protobuf:"varint,6,opt,name=by_detector,json=byDetector,proto3" json:"by_detector,omitempty"`
+	// with by_detector: the detectors whose taxonomy lanes also hold the lanes
+	// of their entities
+	Expand []string `protobuf:"bytes,7,rep,name=expand,proto3" json:"expand,omitempty"`
+	// at most this many intervals in each of a lane's alive and current; 0:
+	// 1000. Past it, the shortest gaps between its intervals close first, so a
+	// lane is never shown not alive where it was. current stays within alive.
+	IntervalLimit uint32 `protobuf:"varint,8,opt,name=interval_limit,json=intervalLimit,proto3" json:"interval_limit,omitempty"`
+	// at most this many children of each lane, the newest; 0: 100. The others
+	// are on the lane's children page (HistoryLane.children_page_token).
+	ChildrenLimit uint32 `protobuf:"varint,9,opt,name=children_limit,json=childrenLimit,proto3" json:"children_limit,omitempty"`
+	// the page after a previous answer: its next_page_token, or a lane's
+	// children_page_token (then the lanes are that lane's children). The rest
+	// of the request is as for that answer; limit may differ.
+	PageToken string `protobuf:"bytes,10,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	// the entities whose lanes are sent whatever the limits, in their place
+	// (on every page): with by_detector, in each detector's lane they are in,
+	// their taxonomy lane shown with its entities. Where they are: kept.
+	Keep          []string `protobuf:"bytes,11,rep,name=keep,proto3" json:"keep,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -310,6 +343,110 @@ func (x *HistoryLanesRequest) GetLimit() uint32 {
 	return 0
 }
 
+func (x *HistoryLanesRequest) GetByDetector() bool {
+	if x != nil {
+		return x.ByDetector
+	}
+	return false
+}
+
+func (x *HistoryLanesRequest) GetExpand() []string {
+	if x != nil {
+		return x.Expand
+	}
+	return nil
+}
+
+func (x *HistoryLanesRequest) GetIntervalLimit() uint32 {
+	if x != nil {
+		return x.IntervalLimit
+	}
+	return 0
+}
+
+func (x *HistoryLanesRequest) GetChildrenLimit() uint32 {
+	if x != nil {
+		return x.ChildrenLimit
+	}
+	return 0
+}
+
+func (x *HistoryLanesRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+func (x *HistoryLanesRequest) GetKeep() []string {
+	if x != nil {
+		return x.Keep
+	}
+	return nil
+}
+
+// Where an entity's lane is in a Lanes answer: at the top (detector_id
+// empty), or in that detector's lane, in the lane of that taxonomy.
+type HistoryLanePlace struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	EntityId      string                 `protobuf:"bytes,1,opt,name=entity_id,json=entityId,proto3" json:"entity_id,omitempty"`
+	DetectorId    string                 `protobuf:"bytes,2,opt,name=detector_id,json=detectorId,proto3" json:"detector_id,omitempty"`
+	Taxonomy      string                 `protobuf:"bytes,3,opt,name=taxonomy,proto3" json:"taxonomy,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HistoryLanePlace) Reset() {
+	*x = HistoryLanePlace{}
+	mi := &file_history_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HistoryLanePlace) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HistoryLanePlace) ProtoMessage() {}
+
+func (x *HistoryLanePlace) ProtoReflect() protoreflect.Message {
+	mi := &file_history_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HistoryLanePlace.ProtoReflect.Descriptor instead.
+func (*HistoryLanePlace) Descriptor() ([]byte, []int) {
+	return file_history_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *HistoryLanePlace) GetEntityId() string {
+	if x != nil {
+		return x.EntityId
+	}
+	return ""
+}
+
+func (x *HistoryLanePlace) GetDetectorId() string {
+	if x != nil {
+		return x.DetectorId
+	}
+	return ""
+}
+
+func (x *HistoryLanePlace) GetTaxonomy() string {
+	if x != nil {
+		return x.Taxonomy
+	}
+	return ""
+}
+
 type HistoryInterval struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	From          *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=from,proto3" json:"from,omitempty"`
@@ -320,7 +457,7 @@ type HistoryInterval struct {
 
 func (x *HistoryInterval) Reset() {
 	*x = HistoryInterval{}
-	mi := &file_history_proto_msgTypes[3]
+	mi := &file_history_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -332,7 +469,7 @@ func (x *HistoryInterval) String() string {
 func (*HistoryInterval) ProtoMessage() {}
 
 func (x *HistoryInterval) ProtoReflect() protoreflect.Message {
-	mi := &file_history_proto_msgTypes[3]
+	mi := &file_history_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -345,7 +482,7 @@ func (x *HistoryInterval) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryInterval.ProtoReflect.Descriptor instead.
 func (*HistoryInterval) Descriptor() ([]byte, []int) {
-	return file_history_proto_rawDescGZIP(), []int{3}
+	return file_history_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *HistoryInterval) GetFrom() *timestamppb.Timestamp {
@@ -367,20 +504,53 @@ type HistoryLane struct {
 	EntityId string                 `protobuf:"bytes,1,opt,name=entity_id,json=entityId,proto3" json:"entity_id,omitempty"`
 	// its last label in the range, else its id
 	Label string `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	// when it appeared: its Lifetime.from (else fresh) as of its last
+	// version in the range, not clipped to the range. Of a detector's or
+	// taxonomy's lane, its entities' earliest.
+	FirstSeen *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=first_seen,json=firstSeen,proto3" json:"first_seen,omitempty"`
+	// of a detector's or taxonomy's lane, how many entities it holds (in all,
+	// whatever children_limit)
+	Entities uint32 `protobuf:"varint,12,opt,name=entities,proto3" json:"entities,omitempty"`
 	// alive: each version's Lifetime.from (else fresh) to its until, or until
 	// the next version takes over or it expires; merged, clipped to the range
 	Alive []*HistoryInterval `protobuf:"bytes,3,rep,name=alive,proto3" json:"alive,omitempty"`
 	// current: fresh to stale (else until), within alive
 	Current []*HistoryInterval `protobuf:"bytes,4,rep,name=current,proto3" json:"current,omitempty"`
 	// its last classification.identity in the range, else unset
-	Identity      ClassificationIdentity `protobuf:"varint,5,opt,name=identity,proto3,enum=world.ClassificationIdentity" json:"identity,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Identity ClassificationIdentity `protobuf:"varint,5,opt,name=identity,proto3,enum=world.ClassificationIdentity" json:"identity,omitempty"`
+	// what produced it: its last detection.detectorEntityId in the range, else
+	// its last track.tracker, else empty
+	DetectorId string `protobuf:"bytes,6,opt,name=detector_id,json=detectorId,proto3" json:"detector_id,omitempty"`
+	// its last classification taxonomy in the range (the first with a kind), as
+	// the names of the fields set from ClassificationTaxonomy down, joined by
+	// dots, e.g. "vehicle.unmanned.air"; else empty
+	Taxonomy string `protobuf:"bytes,7,opt,name=taxonomy,proto3" json:"taxonomy,omitempty"`
+	// With by_detector, the lanes are one deep: each detector is one lane,
+	// with a lane a taxonomy under it, with the entities under that. A
+	// detector's lane: entity_id is the detector, label its last label in the
+	// range (else, past what the server keeps of the entities that are not
+	// lanes, its label now; else its id), alive and current where any of its
+	// entities was, identity the most severe of theirs, and children a lane a
+	// taxonomy of them, newest first. Its entities are those it produced, and
+	// when it is an entity itself (that matches the filter), that one too: a
+	// detector another produced is in both their lanes. A taxonomy's lane has
+	// detector_id and taxonomy set, no entity_id, and when its detector is
+	// expanded or it holds an entity kept, its entities' lanes as children. A
+	// group's alive, current and identity are of all its entities,
+	// children_limit or not. An entity neither produced by a detector nor one
+	// is a lane at the top.
+	Children []*HistoryLane `protobuf:"bytes,8,rep,name=children,proto3" json:"children,omitempty"`
+	// how many children are left out by children_limit, and the page of them:
+	// a request with this as its page_token. Empty when none are.
+	ChildrenOmitted   uint32 `protobuf:"varint,9,opt,name=children_omitted,json=childrenOmitted,proto3" json:"children_omitted,omitempty"`
+	ChildrenPageToken string `protobuf:"bytes,10,opt,name=children_page_token,json=childrenPageToken,proto3" json:"children_page_token,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *HistoryLane) Reset() {
 	*x = HistoryLane{}
-	mi := &file_history_proto_msgTypes[4]
+	mi := &file_history_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -392,7 +562,7 @@ func (x *HistoryLane) String() string {
 func (*HistoryLane) ProtoMessage() {}
 
 func (x *HistoryLane) ProtoReflect() protoreflect.Message {
-	mi := &file_history_proto_msgTypes[4]
+	mi := &file_history_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -405,7 +575,7 @@ func (x *HistoryLane) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryLane.ProtoReflect.Descriptor instead.
 func (*HistoryLane) Descriptor() ([]byte, []int) {
-	return file_history_proto_rawDescGZIP(), []int{4}
+	return file_history_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *HistoryLane) GetEntityId() string {
@@ -420,6 +590,20 @@ func (x *HistoryLane) GetLabel() string {
 		return x.Label
 	}
 	return ""
+}
+
+func (x *HistoryLane) GetFirstSeen() *timestamppb.Timestamp {
+	if x != nil {
+		return x.FirstSeen
+	}
+	return nil
+}
+
+func (x *HistoryLane) GetEntities() uint32 {
+	if x != nil {
+		return x.Entities
+	}
+	return 0
 }
 
 func (x *HistoryLane) GetAlive() []*HistoryInterval {
@@ -443,19 +627,60 @@ func (x *HistoryLane) GetIdentity() ClassificationIdentity {
 	return ClassificationIdentity_ClassificationIdentityInvalid
 }
 
+func (x *HistoryLane) GetDetectorId() string {
+	if x != nil {
+		return x.DetectorId
+	}
+	return ""
+}
+
+func (x *HistoryLane) GetTaxonomy() string {
+	if x != nil {
+		return x.Taxonomy
+	}
+	return ""
+}
+
+func (x *HistoryLane) GetChildren() []*HistoryLane {
+	if x != nil {
+		return x.Children
+	}
+	return nil
+}
+
+func (x *HistoryLane) GetChildrenOmitted() uint32 {
+	if x != nil {
+		return x.ChildrenOmitted
+	}
+	return 0
+}
+
+func (x *HistoryLane) GetChildrenPageToken() string {
+	if x != nil {
+		return x.ChildrenPageToken
+	}
+	return ""
+}
+
 type HistoryLanesResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// in order of first appearance
+	// newest first
 	Lanes []*HistoryLane `protobuf:"bytes,1,rep,name=lanes,proto3" json:"lanes,omitempty"`
-	// more entities matched than the limit; the others are left out
-	Capped        bool `protobuf:"varint,2,opt,name=capped,proto3" json:"capped,omitempty"`
+	// how many lanes there are, on every page: at the top, or the children of
+	// the lane paged
+	Total uint32 `protobuf:"varint,3,opt,name=total,proto3" json:"total,omitempty"`
+	// the next page: a request with this as its page_token. Empty: none.
+	NextPageToken string `protobuf:"bytes,4,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	// where the lanes of the entities kept are, in the order of keep: one place
+	// each lane of one (none for one alive nowhere in the range)
+	Kept          []*HistoryLanePlace `protobuf:"bytes,5,rep,name=kept,proto3" json:"kept,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *HistoryLanesResponse) Reset() {
 	*x = HistoryLanesResponse{}
-	mi := &file_history_proto_msgTypes[5]
+	mi := &file_history_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -467,7 +692,7 @@ func (x *HistoryLanesResponse) String() string {
 func (*HistoryLanesResponse) ProtoMessage() {}
 
 func (x *HistoryLanesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_history_proto_msgTypes[5]
+	mi := &file_history_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -480,7 +705,7 @@ func (x *HistoryLanesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryLanesResponse.ProtoReflect.Descriptor instead.
 func (*HistoryLanesResponse) Descriptor() ([]byte, []int) {
-	return file_history_proto_rawDescGZIP(), []int{5}
+	return file_history_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *HistoryLanesResponse) GetLanes() []*HistoryLane {
@@ -490,11 +715,25 @@ func (x *HistoryLanesResponse) GetLanes() []*HistoryLane {
 	return nil
 }
 
-func (x *HistoryLanesResponse) GetCapped() bool {
+func (x *HistoryLanesResponse) GetTotal() uint32 {
 	if x != nil {
-		return x.Capped
+		return x.Total
 	}
-	return false
+	return 0
+}
+
+func (x *HistoryLanesResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
+func (x *HistoryLanesResponse) GetKept() []*HistoryLanePlace {
+	if x != nil {
+		return x.Kept
+	}
+	return nil
 }
 
 type HistoryHistogramRequest struct {
@@ -513,7 +752,7 @@ type HistoryHistogramRequest struct {
 
 func (x *HistoryHistogramRequest) Reset() {
 	*x = HistoryHistogramRequest{}
-	mi := &file_history_proto_msgTypes[6]
+	mi := &file_history_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -525,7 +764,7 @@ func (x *HistoryHistogramRequest) String() string {
 func (*HistoryHistogramRequest) ProtoMessage() {}
 
 func (x *HistoryHistogramRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_history_proto_msgTypes[6]
+	mi := &file_history_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -538,7 +777,7 @@ func (x *HistoryHistogramRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryHistogramRequest.ProtoReflect.Descriptor instead.
 func (*HistoryHistogramRequest) Descriptor() ([]byte, []int) {
-	return file_history_proto_rawDescGZIP(), []int{6}
+	return file_history_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *HistoryHistogramRequest) GetFrom() *timestamppb.Timestamp {
@@ -585,7 +824,7 @@ type HistoryEvent struct {
 
 func (x *HistoryEvent) Reset() {
 	*x = HistoryEvent{}
-	mi := &file_history_proto_msgTypes[7]
+	mi := &file_history_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -597,7 +836,7 @@ func (x *HistoryEvent) String() string {
 func (*HistoryEvent) ProtoMessage() {}
 
 func (x *HistoryEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_history_proto_msgTypes[7]
+	mi := &file_history_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -610,7 +849,7 @@ func (x *HistoryEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryEvent.ProtoReflect.Descriptor instead.
 func (*HistoryEvent) Descriptor() ([]byte, []int) {
-	return file_history_proto_rawDescGZIP(), []int{7}
+	return file_history_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *HistoryEvent) GetAt() *timestamppb.Timestamp {
@@ -655,11 +894,15 @@ type HistoryBucket struct {
 	Detections uint32                 `protobuf:"varint,3,opt,name=detections,proto3" json:"detections,omitempty"`
 	// changes accepted well after they happened
 	Late uint32 `protobuf:"varint,4,opt,name=late,proto3" json:"late,omitempty"`
-	// the changes by their entity's affiliation: its
-	// classification.identity, else its symbol's standard identity. The
-	// changes with neither are not counted here. On the accepted timeline a
-	// late change is counted here where it happened, not where it arrived.
-	// Files recorded before this was counted have none.
+	// the entities that changed, by affiliation: its classification.identity,
+	// else its symbol's standard identity. An entity is counted once in each
+	// 10s (the recorder's bucket width) it changed in, so a wider bucket sums
+	// them: an entity changing throughout a minute counts 6. An entity of
+	// neither is not counted here; one whose affiliation changed within 10s
+	// is counted in each it had. On the accepted timeline a late change is
+	// counted here where it happened, not where it arrived. Files recorded
+	// before entities were counted count their changes instead; files
+	// recorded before that have none.
 	Affiliation   *HistoryAffiliationCounts `protobuf:"bytes,5,opt,name=affiliation,proto3" json:"affiliation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -667,7 +910,7 @@ type HistoryBucket struct {
 
 func (x *HistoryBucket) Reset() {
 	*x = HistoryBucket{}
-	mi := &file_history_proto_msgTypes[8]
+	mi := &file_history_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -679,7 +922,7 @@ func (x *HistoryBucket) String() string {
 func (*HistoryBucket) ProtoMessage() {}
 
 func (x *HistoryBucket) ProtoReflect() protoreflect.Message {
-	mi := &file_history_proto_msgTypes[8]
+	mi := &file_history_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -692,7 +935,7 @@ func (x *HistoryBucket) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryBucket.ProtoReflect.Descriptor instead.
 func (*HistoryBucket) Descriptor() ([]byte, []int) {
-	return file_history_proto_rawDescGZIP(), []int{8}
+	return file_history_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *HistoryBucket) GetFrom() *timestamppb.Timestamp {
@@ -730,7 +973,8 @@ func (x *HistoryBucket) GetAffiliation() *HistoryAffiliationCounts {
 	return nil
 }
 
-// Changes counted by affiliation, as ClassificationIdentity.
+// Entities (or, in older files, changes) counted by affiliation, as
+// ClassificationIdentity.
 type HistoryAffiliationCounts struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Pending       uint32                 `protobuf:"varint,1,opt,name=pending,proto3" json:"pending,omitempty"`
@@ -745,7 +989,7 @@ type HistoryAffiliationCounts struct {
 
 func (x *HistoryAffiliationCounts) Reset() {
 	*x = HistoryAffiliationCounts{}
-	mi := &file_history_proto_msgTypes[9]
+	mi := &file_history_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -757,7 +1001,7 @@ func (x *HistoryAffiliationCounts) String() string {
 func (*HistoryAffiliationCounts) ProtoMessage() {}
 
 func (x *HistoryAffiliationCounts) ProtoReflect() protoreflect.Message {
-	mi := &file_history_proto_msgTypes[9]
+	mi := &file_history_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -770,7 +1014,7 @@ func (x *HistoryAffiliationCounts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryAffiliationCounts.ProtoReflect.Descriptor instead.
 func (*HistoryAffiliationCounts) Descriptor() ([]byte, []int) {
-	return file_history_proto_rawDescGZIP(), []int{9}
+	return file_history_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *HistoryAffiliationCounts) GetPending() uint32 {
@@ -827,7 +1071,7 @@ type HistoryHistogramResponse struct {
 
 func (x *HistoryHistogramResponse) Reset() {
 	*x = HistoryHistogramResponse{}
-	mi := &file_history_proto_msgTypes[10]
+	mi := &file_history_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -839,7 +1083,7 @@ func (x *HistoryHistogramResponse) String() string {
 func (*HistoryHistogramResponse) ProtoMessage() {}
 
 func (x *HistoryHistogramResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_history_proto_msgTypes[10]
+	mi := &file_history_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -852,7 +1096,7 @@ func (x *HistoryHistogramResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryHistogramResponse.ProtoReflect.Descriptor instead.
 func (*HistoryHistogramResponse) Descriptor() ([]byte, []int) {
-	return file_history_proto_rawDescGZIP(), []int{10}
+	return file_history_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *HistoryHistogramResponse) GetBucketMs() uint32 {
@@ -898,7 +1142,7 @@ type HistoryReadStreamRequest struct {
 
 func (x *HistoryReadStreamRequest) Reset() {
 	*x = HistoryReadStreamRequest{}
-	mi := &file_history_proto_msgTypes[11]
+	mi := &file_history_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -910,7 +1154,7 @@ func (x *HistoryReadStreamRequest) String() string {
 func (*HistoryReadStreamRequest) ProtoMessage() {}
 
 func (x *HistoryReadStreamRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_history_proto_msgTypes[11]
+	mi := &file_history_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -923,7 +1167,7 @@ func (x *HistoryReadStreamRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryReadStreamRequest.ProtoReflect.Descriptor instead.
 func (*HistoryReadStreamRequest) Descriptor() ([]byte, []int) {
-	return file_history_proto_rawDescGZIP(), []int{11}
+	return file_history_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *HistoryReadStreamRequest) GetEntityId() string {
@@ -991,7 +1235,7 @@ type RecordedSample struct {
 
 func (x *RecordedSample) Reset() {
 	*x = RecordedSample{}
-	mi := &file_history_proto_msgTypes[12]
+	mi := &file_history_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1003,7 +1247,7 @@ func (x *RecordedSample) String() string {
 func (*RecordedSample) ProtoMessage() {}
 
 func (x *RecordedSample) ProtoReflect() protoreflect.Message {
-	mi := &file_history_proto_msgTypes[12]
+	mi := &file_history_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1016,7 +1260,7 @@ func (x *RecordedSample) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordedSample.ProtoReflect.Descriptor instead.
 func (*RecordedSample) Descriptor() ([]byte, []int) {
-	return file_history_proto_rawDescGZIP(), []int{12}
+	return file_history_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *RecordedSample) GetEvent() *EntityChangeEvent {
@@ -1043,7 +1287,7 @@ type HistoryReadStreamResponse struct {
 
 func (x *HistoryReadStreamResponse) Reset() {
 	*x = HistoryReadStreamResponse{}
-	mi := &file_history_proto_msgTypes[13]
+	mi := &file_history_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1055,7 +1299,7 @@ func (x *HistoryReadStreamResponse) String() string {
 func (*HistoryReadStreamResponse) ProtoMessage() {}
 
 func (x *HistoryReadStreamResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_history_proto_msgTypes[13]
+	mi := &file_history_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1068,7 +1312,7 @@ func (x *HistoryReadStreamResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryReadStreamResponse.ProtoReflect.Descriptor instead.
 func (*HistoryReadStreamResponse) Descriptor() ([]byte, []int) {
-	return file_history_proto_rawDescGZIP(), []int{13}
+	return file_history_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *HistoryReadStreamResponse) GetSamples() []*RecordedSample {
@@ -1102,7 +1346,7 @@ type HistoryReplayRequest struct {
 
 func (x *HistoryReplayRequest) Reset() {
 	*x = HistoryReplayRequest{}
-	mi := &file_history_proto_msgTypes[14]
+	mi := &file_history_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1114,7 +1358,7 @@ func (x *HistoryReplayRequest) String() string {
 func (*HistoryReplayRequest) ProtoMessage() {}
 
 func (x *HistoryReplayRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_history_proto_msgTypes[14]
+	mi := &file_history_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1127,7 +1371,7 @@ func (x *HistoryReplayRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryReplayRequest.ProtoReflect.Descriptor instead.
 func (*HistoryReplayRequest) Descriptor() ([]byte, []int) {
-	return file_history_proto_rawDescGZIP(), []int{14}
+	return file_history_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *HistoryReplayRequest) GetAt() *timestamppb.Timestamp {
@@ -1190,7 +1434,7 @@ type HistoryReplayResponse struct {
 
 func (x *HistoryReplayResponse) Reset() {
 	*x = HistoryReplayResponse{}
-	mi := &file_history_proto_msgTypes[15]
+	mi := &file_history_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1202,7 +1446,7 @@ func (x *HistoryReplayResponse) String() string {
 func (*HistoryReplayResponse) ProtoMessage() {}
 
 func (x *HistoryReplayResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_history_proto_msgTypes[15]
+	mi := &file_history_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1215,7 +1459,7 @@ func (x *HistoryReplayResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryReplayResponse.ProtoReflect.Descriptor instead.
 func (*HistoryReplayResponse) Descriptor() ([]byte, []int) {
-	return file_history_proto_rawDescGZIP(), []int{15}
+	return file_history_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *HistoryReplayResponse) GetAt() *timestamppb.Timestamp {
@@ -1261,7 +1505,7 @@ type HistoryClearRequest struct {
 
 func (x *HistoryClearRequest) Reset() {
 	*x = HistoryClearRequest{}
-	mi := &file_history_proto_msgTypes[16]
+	mi := &file_history_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1273,7 +1517,7 @@ func (x *HistoryClearRequest) String() string {
 func (*HistoryClearRequest) ProtoMessage() {}
 
 func (x *HistoryClearRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_history_proto_msgTypes[16]
+	mi := &file_history_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1286,7 +1530,7 @@ func (x *HistoryClearRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryClearRequest.ProtoReflect.Descriptor instead.
 func (*HistoryClearRequest) Descriptor() ([]byte, []int) {
-	return file_history_proto_rawDescGZIP(), []int{16}
+	return file_history_proto_rawDescGZIP(), []int{17}
 }
 
 type HistoryClearResponse struct {
@@ -1297,7 +1541,7 @@ type HistoryClearResponse struct {
 
 func (x *HistoryClearResponse) Reset() {
 	*x = HistoryClearResponse{}
-	mi := &file_history_proto_msgTypes[17]
+	mi := &file_history_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1309,7 +1553,7 @@ func (x *HistoryClearResponse) String() string {
 func (*HistoryClearResponse) ProtoMessage() {}
 
 func (x *HistoryClearResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_history_proto_msgTypes[17]
+	mi := &file_history_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1322,7 +1566,7 @@ func (x *HistoryClearResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryClearResponse.ProtoReflect.Descriptor instead.
 func (*HistoryClearResponse) Descriptor() ([]byte, []int) {
-	return file_history_proto_rawDescGZIP(), []int{17}
+	return file_history_proto_rawDescGZIP(), []int{18}
 }
 
 // The index of a recorded MCAP file: the MCAP attachment "hydris/index",
@@ -1356,7 +1600,7 @@ type HistoryIndexEntry struct {
 
 func (x *HistoryIndexEntry) Reset() {
 	*x = HistoryIndexEntry{}
-	mi := &file_history_proto_msgTypes[18]
+	mi := &file_history_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1368,7 +1612,7 @@ func (x *HistoryIndexEntry) String() string {
 func (*HistoryIndexEntry) ProtoMessage() {}
 
 func (x *HistoryIndexEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_history_proto_msgTypes[18]
+	mi := &file_history_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1381,7 +1625,7 @@ func (x *HistoryIndexEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryIndexEntry.ProtoReflect.Descriptor instead.
 func (*HistoryIndexEntry) Descriptor() ([]byte, []int) {
-	return file_history_proto_rawDescGZIP(), []int{18}
+	return file_history_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *HistoryIndexEntry) GetTime() *timestamppb.Timestamp {
@@ -1423,7 +1667,7 @@ type HistoryIndex struct {
 
 func (x *HistoryIndex) Reset() {
 	*x = HistoryIndex{}
-	mi := &file_history_proto_msgTypes[19]
+	mi := &file_history_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1435,7 +1679,7 @@ func (x *HistoryIndex) String() string {
 func (*HistoryIndex) ProtoMessage() {}
 
 func (x *HistoryIndex) ProtoReflect() protoreflect.Message {
-	mi := &file_history_proto_msgTypes[19]
+	mi := &file_history_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1448,7 +1692,7 @@ func (x *HistoryIndex) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryIndex.ProtoReflect.Descriptor instead.
 func (*HistoryIndex) Descriptor() ([]byte, []int) {
-	return file_history_proto_rawDescGZIP(), []int{19}
+	return file_history_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *HistoryIndex) GetKeyframes() []*HistoryIndex_Keyframes {
@@ -1526,7 +1770,7 @@ type HistoryIndex_Keyframes struct {
 
 func (x *HistoryIndex_Keyframes) Reset() {
 	*x = HistoryIndex_Keyframes{}
-	mi := &file_history_proto_msgTypes[20]
+	mi := &file_history_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1538,7 +1782,7 @@ func (x *HistoryIndex_Keyframes) String() string {
 func (*HistoryIndex_Keyframes) ProtoMessage() {}
 
 func (x *HistoryIndex_Keyframes) ProtoReflect() protoreflect.Message {
-	mi := &file_history_proto_msgTypes[20]
+	mi := &file_history_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1551,7 +1795,7 @@ func (x *HistoryIndex_Keyframes) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryIndex_Keyframes.ProtoReflect.Descriptor instead.
 func (*HistoryIndex_Keyframes) Descriptor() ([]byte, []int) {
-	return file_history_proto_rawDescGZIP(), []int{19, 0}
+	return file_history_proto_rawDescGZIP(), []int{20, 0}
 }
 
 func (x *HistoryIndex_Keyframes) GetChannel() uint32 {
@@ -1579,7 +1823,7 @@ type HistoryIndex_Citations struct {
 
 func (x *HistoryIndex_Citations) Reset() {
 	*x = HistoryIndex_Citations{}
-	mi := &file_history_proto_msgTypes[21]
+	mi := &file_history_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1591,7 +1835,7 @@ func (x *HistoryIndex_Citations) String() string {
 func (*HistoryIndex_Citations) ProtoMessage() {}
 
 func (x *HistoryIndex_Citations) ProtoReflect() protoreflect.Message {
-	mi := &file_history_proto_msgTypes[21]
+	mi := &file_history_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1604,7 +1848,7 @@ func (x *HistoryIndex_Citations) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryIndex_Citations.ProtoReflect.Descriptor instead.
 func (*HistoryIndex_Citations) Descriptor() ([]byte, []int) {
-	return file_history_proto_rawDescGZIP(), []int{19, 1}
+	return file_history_proto_rawDescGZIP(), []int{20, 1}
 }
 
 func (x *HistoryIndex_Citations) GetEntityId() string {
@@ -1653,7 +1897,7 @@ type HistoryIndex_View struct {
 
 func (x *HistoryIndex_View) Reset() {
 	*x = HistoryIndex_View{}
-	mi := &file_history_proto_msgTypes[22]
+	mi := &file_history_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1665,7 +1909,7 @@ func (x *HistoryIndex_View) String() string {
 func (*HistoryIndex_View) ProtoMessage() {}
 
 func (x *HistoryIndex_View) ProtoReflect() protoreflect.Message {
-	mi := &file_history_proto_msgTypes[22]
+	mi := &file_history_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1678,7 +1922,7 @@ func (x *HistoryIndex_View) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryIndex_View.ProtoReflect.Descriptor instead.
 func (*HistoryIndex_View) Descriptor() ([]byte, []int) {
-	return file_history_proto_rawDescGZIP(), []int{19, 2}
+	return file_history_proto_rawDescGZIP(), []int{20, 2}
 }
 
 func (x *HistoryIndex_View) GetAccepted() *timestamppb.Timestamp {
@@ -1722,7 +1966,7 @@ type HistoryIndex_Chunk struct {
 
 func (x *HistoryIndex_Chunk) Reset() {
 	*x = HistoryIndex_Chunk{}
-	mi := &file_history_proto_msgTypes[23]
+	mi := &file_history_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1734,7 +1978,7 @@ func (x *HistoryIndex_Chunk) String() string {
 func (*HistoryIndex_Chunk) ProtoMessage() {}
 
 func (x *HistoryIndex_Chunk) ProtoReflect() protoreflect.Message {
-	mi := &file_history_proto_msgTypes[23]
+	mi := &file_history_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1747,7 +1991,7 @@ func (x *HistoryIndex_Chunk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HistoryIndex_Chunk.ProtoReflect.Descriptor instead.
 func (*HistoryIndex_Chunk) Descriptor() ([]byte, []int) {
-	return file_history_proto_rawDescGZIP(), []int{19, 3}
+	return file_history_proto_rawDescGZIP(), []int{20, 3}
 }
 
 func (x *HistoryIndex_Chunk) GetOffset() uint64 {
@@ -1801,25 +2045,51 @@ const file_history_proto_rawDesc = "" +
 	"\btimeline\x18\x01 \x01(\x0e2\x16.world.HistoryTimelineR\btimeline\"r\n" +
 	"\x14HistoryRangeResponse\x12,\n" +
 	"\x03min\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x03min\x12,\n" +
-	"\x03max\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x03max\"\xee\x01\n" +
+	"\x03max\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x03max\"\xa8\x03\n" +
 	"\x13HistoryLanesRequest\x12.\n" +
 	"\x04from\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x04from\x120\n" +
 	"\x05until\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x05until\x12+\n" +
 	"\x06filter\x18\x03 \x01(\v2\x13.world.EntityFilterR\x06filter\x122\n" +
 	"\btimeline\x18\x04 \x01(\x0e2\x16.world.HistoryTimelineR\btimeline\x12\x14\n" +
-	"\x05limit\x18\x05 \x01(\rR\x05limit\"s\n" +
+	"\x05limit\x18\x05 \x01(\rR\x05limit\x12\x1f\n" +
+	"\vby_detector\x18\x06 \x01(\bR\n" +
+	"byDetector\x12\x16\n" +
+	"\x06expand\x18\a \x03(\tR\x06expand\x12%\n" +
+	"\x0einterval_limit\x18\b \x01(\rR\rintervalLimit\x12%\n" +
+	"\x0echildren_limit\x18\t \x01(\rR\rchildrenLimit\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\n" +
+	" \x01(\tR\tpageToken\x12\x12\n" +
+	"\x04keep\x18\v \x03(\tR\x04keep\"l\n" +
+	"\x10HistoryLanePlace\x12\x1b\n" +
+	"\tentity_id\x18\x01 \x01(\tR\bentityId\x12\x1f\n" +
+	"\vdetector_id\x18\x02 \x01(\tR\n" +
+	"detectorId\x12\x1a\n" +
+	"\btaxonomy\x18\x03 \x01(\tR\btaxonomy\"s\n" +
 	"\x0fHistoryInterval\x12.\n" +
 	"\x04from\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x04from\x120\n" +
-	"\x05until\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x05until\"\xdb\x01\n" +
+	"\x05until\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x05until\"\xfa\x03\n" +
 	"\vHistoryLane\x12\x1b\n" +
 	"\tentity_id\x18\x01 \x01(\tR\bentityId\x12\x14\n" +
-	"\x05label\x18\x02 \x01(\tR\x05label\x12,\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x129\n" +
+	"\n" +
+	"first_seen\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\tfirstSeen\x12\x1a\n" +
+	"\bentities\x18\f \x01(\rR\bentities\x12,\n" +
 	"\x05alive\x18\x03 \x03(\v2\x16.world.HistoryIntervalR\x05alive\x120\n" +
 	"\acurrent\x18\x04 \x03(\v2\x16.world.HistoryIntervalR\acurrent\x129\n" +
-	"\bidentity\x18\x05 \x01(\x0e2\x1d.world.ClassificationIdentityR\bidentity\"X\n" +
+	"\bidentity\x18\x05 \x01(\x0e2\x1d.world.ClassificationIdentityR\bidentity\x12\x1f\n" +
+	"\vdetector_id\x18\x06 \x01(\tR\n" +
+	"detectorId\x12\x1a\n" +
+	"\btaxonomy\x18\a \x01(\tR\btaxonomy\x12.\n" +
+	"\bchildren\x18\b \x03(\v2\x12.world.HistoryLaneR\bchildren\x12)\n" +
+	"\x10children_omitted\x18\t \x01(\rR\x0fchildrenOmitted\x12.\n" +
+	"\x13children_page_token\x18\n" +
+	" \x01(\tR\x11childrenPageToken\"\xb9\x01\n" +
 	"\x14HistoryLanesResponse\x12(\n" +
-	"\x05lanes\x18\x01 \x03(\v2\x12.world.HistoryLaneR\x05lanes\x12\x16\n" +
-	"\x06capped\x18\x02 \x01(\bR\x06capped\"\xcc\x01\n" +
+	"\x05lanes\x18\x01 \x03(\v2\x12.world.HistoryLaneR\x05lanes\x12\x14\n" +
+	"\x05total\x18\x03 \x01(\rR\x05total\x12&\n" +
+	"\x0fnext_page_token\x18\x04 \x01(\tR\rnextPageToken\x12+\n" +
+	"\x04kept\x18\x05 \x03(\v2\x17.world.HistoryLanePlaceR\x04keptJ\x04\b\x02\x10\x03R\x06capped\"\xcc\x01\n" +
 	"\x17HistoryHistogramRequest\x12.\n" +
 	"\x04from\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x04from\x120\n" +
 	"\x05until\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x05until\x12\x1b\n" +
@@ -1941,109 +2211,113 @@ func file_history_proto_rawDescGZIP() []byte {
 }
 
 var file_history_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_history_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
+var file_history_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_history_proto_goTypes = []any{
 	(HistoryTimeline)(0),              // 0: world.HistoryTimeline
 	(HistoryEventKind)(0),             // 1: world.HistoryEventKind
 	(*HistoryRangeRequest)(nil),       // 2: world.HistoryRangeRequest
 	(*HistoryRangeResponse)(nil),      // 3: world.HistoryRangeResponse
 	(*HistoryLanesRequest)(nil),       // 4: world.HistoryLanesRequest
-	(*HistoryInterval)(nil),           // 5: world.HistoryInterval
-	(*HistoryLane)(nil),               // 6: world.HistoryLane
-	(*HistoryLanesResponse)(nil),      // 7: world.HistoryLanesResponse
-	(*HistoryHistogramRequest)(nil),   // 8: world.HistoryHistogramRequest
-	(*HistoryEvent)(nil),              // 9: world.HistoryEvent
-	(*HistoryBucket)(nil),             // 10: world.HistoryBucket
-	(*HistoryAffiliationCounts)(nil),  // 11: world.HistoryAffiliationCounts
-	(*HistoryHistogramResponse)(nil),  // 12: world.HistoryHistogramResponse
-	(*HistoryReadStreamRequest)(nil),  // 13: world.HistoryReadStreamRequest
-	(*RecordedSample)(nil),            // 14: world.RecordedSample
-	(*HistoryReadStreamResponse)(nil), // 15: world.HistoryReadStreamResponse
-	(*HistoryReplayRequest)(nil),      // 16: world.HistoryReplayRequest
-	(*HistoryReplayResponse)(nil),     // 17: world.HistoryReplayResponse
-	(*HistoryClearRequest)(nil),       // 18: world.HistoryClearRequest
-	(*HistoryClearResponse)(nil),      // 19: world.HistoryClearResponse
-	(*HistoryIndexEntry)(nil),         // 20: world.HistoryIndexEntry
-	(*HistoryIndex)(nil),              // 21: world.HistoryIndex
-	(*HistoryIndex_Keyframes)(nil),    // 22: world.HistoryIndex.Keyframes
-	(*HistoryIndex_Citations)(nil),    // 23: world.HistoryIndex.Citations
-	(*HistoryIndex_View)(nil),         // 24: world.HistoryIndex.View
-	(*HistoryIndex_Chunk)(nil),        // 25: world.HistoryIndex.Chunk
-	(*timestamppb.Timestamp)(nil),     // 26: google.protobuf.Timestamp
-	(*EntityFilter)(nil),              // 27: world.EntityFilter
-	(ClassificationIdentity)(0),       // 28: world.ClassificationIdentity
-	(EntityComponent)(0),              // 29: world.EntityComponent
-	(*EntityChangeEvent)(nil),         // 30: world.EntityChangeEvent
-	(*Entity)(nil),                    // 31: world.Entity
+	(*HistoryLanePlace)(nil),          // 5: world.HistoryLanePlace
+	(*HistoryInterval)(nil),           // 6: world.HistoryInterval
+	(*HistoryLane)(nil),               // 7: world.HistoryLane
+	(*HistoryLanesResponse)(nil),      // 8: world.HistoryLanesResponse
+	(*HistoryHistogramRequest)(nil),   // 9: world.HistoryHistogramRequest
+	(*HistoryEvent)(nil),              // 10: world.HistoryEvent
+	(*HistoryBucket)(nil),             // 11: world.HistoryBucket
+	(*HistoryAffiliationCounts)(nil),  // 12: world.HistoryAffiliationCounts
+	(*HistoryHistogramResponse)(nil),  // 13: world.HistoryHistogramResponse
+	(*HistoryReadStreamRequest)(nil),  // 14: world.HistoryReadStreamRequest
+	(*RecordedSample)(nil),            // 15: world.RecordedSample
+	(*HistoryReadStreamResponse)(nil), // 16: world.HistoryReadStreamResponse
+	(*HistoryReplayRequest)(nil),      // 17: world.HistoryReplayRequest
+	(*HistoryReplayResponse)(nil),     // 18: world.HistoryReplayResponse
+	(*HistoryClearRequest)(nil),       // 19: world.HistoryClearRequest
+	(*HistoryClearResponse)(nil),      // 20: world.HistoryClearResponse
+	(*HistoryIndexEntry)(nil),         // 21: world.HistoryIndexEntry
+	(*HistoryIndex)(nil),              // 22: world.HistoryIndex
+	(*HistoryIndex_Keyframes)(nil),    // 23: world.HistoryIndex.Keyframes
+	(*HistoryIndex_Citations)(nil),    // 24: world.HistoryIndex.Citations
+	(*HistoryIndex_View)(nil),         // 25: world.HistoryIndex.View
+	(*HistoryIndex_Chunk)(nil),        // 26: world.HistoryIndex.Chunk
+	(*timestamppb.Timestamp)(nil),     // 27: google.protobuf.Timestamp
+	(*EntityFilter)(nil),              // 28: world.EntityFilter
+	(ClassificationIdentity)(0),       // 29: world.ClassificationIdentity
+	(EntityComponent)(0),              // 30: world.EntityComponent
+	(*EntityChangeEvent)(nil),         // 31: world.EntityChangeEvent
+	(*Entity)(nil),                    // 32: world.Entity
 }
 var file_history_proto_depIdxs = []int32{
 	0,  // 0: world.HistoryRangeRequest.timeline:type_name -> world.HistoryTimeline
-	26, // 1: world.HistoryRangeResponse.min:type_name -> google.protobuf.Timestamp
-	26, // 2: world.HistoryRangeResponse.max:type_name -> google.protobuf.Timestamp
-	26, // 3: world.HistoryLanesRequest.from:type_name -> google.protobuf.Timestamp
-	26, // 4: world.HistoryLanesRequest.until:type_name -> google.protobuf.Timestamp
-	27, // 5: world.HistoryLanesRequest.filter:type_name -> world.EntityFilter
+	27, // 1: world.HistoryRangeResponse.min:type_name -> google.protobuf.Timestamp
+	27, // 2: world.HistoryRangeResponse.max:type_name -> google.protobuf.Timestamp
+	27, // 3: world.HistoryLanesRequest.from:type_name -> google.protobuf.Timestamp
+	27, // 4: world.HistoryLanesRequest.until:type_name -> google.protobuf.Timestamp
+	28, // 5: world.HistoryLanesRequest.filter:type_name -> world.EntityFilter
 	0,  // 6: world.HistoryLanesRequest.timeline:type_name -> world.HistoryTimeline
-	26, // 7: world.HistoryInterval.from:type_name -> google.protobuf.Timestamp
-	26, // 8: world.HistoryInterval.until:type_name -> google.protobuf.Timestamp
-	5,  // 9: world.HistoryLane.alive:type_name -> world.HistoryInterval
-	5,  // 10: world.HistoryLane.current:type_name -> world.HistoryInterval
-	28, // 11: world.HistoryLane.identity:type_name -> world.ClassificationIdentity
-	6,  // 12: world.HistoryLanesResponse.lanes:type_name -> world.HistoryLane
-	26, // 13: world.HistoryHistogramRequest.from:type_name -> google.protobuf.Timestamp
-	26, // 14: world.HistoryHistogramRequest.until:type_name -> google.protobuf.Timestamp
-	0,  // 15: world.HistoryHistogramRequest.timeline:type_name -> world.HistoryTimeline
-	26, // 16: world.HistoryEvent.at:type_name -> google.protobuf.Timestamp
-	1,  // 17: world.HistoryEvent.kind:type_name -> world.HistoryEventKind
-	28, // 18: world.HistoryEvent.identity:type_name -> world.ClassificationIdentity
-	26, // 19: world.HistoryBucket.from:type_name -> google.protobuf.Timestamp
-	11, // 20: world.HistoryBucket.affiliation:type_name -> world.HistoryAffiliationCounts
-	10, // 21: world.HistoryHistogramResponse.buckets:type_name -> world.HistoryBucket
-	9,  // 22: world.HistoryHistogramResponse.events:type_name -> world.HistoryEvent
-	29, // 23: world.HistoryReadStreamRequest.component:type_name -> world.EntityComponent
-	26, // 24: world.HistoryReadStreamRequest.from:type_name -> google.protobuf.Timestamp
-	26, // 25: world.HistoryReadStreamRequest.until:type_name -> google.protobuf.Timestamp
-	0,  // 26: world.HistoryReadStreamRequest.timeline:type_name -> world.HistoryTimeline
-	30, // 27: world.RecordedSample.event:type_name -> world.EntityChangeEvent
-	31, // 28: world.RecordedSample.citing:type_name -> world.Entity
-	14, // 29: world.HistoryReadStreamResponse.samples:type_name -> world.RecordedSample
-	26, // 30: world.HistoryReplayRequest.at:type_name -> google.protobuf.Timestamp
-	27, // 31: world.HistoryReplayRequest.filter:type_name -> world.EntityFilter
-	0,  // 32: world.HistoryReplayRequest.timeline:type_name -> world.HistoryTimeline
-	26, // 33: world.HistoryReplayResponse.at:type_name -> google.protobuf.Timestamp
-	31, // 34: world.HistoryReplayResponse.entities:type_name -> world.Entity
-	30, // 35: world.HistoryReplayResponse.changes:type_name -> world.EntityChangeEvent
-	26, // 36: world.HistoryIndexEntry.time:type_name -> google.protobuf.Timestamp
-	22, // 37: world.HistoryIndex.keyframes:type_name -> world.HistoryIndex.Keyframes
-	23, // 38: world.HistoryIndex.citations:type_name -> world.HistoryIndex.Citations
-	10, // 39: world.HistoryIndex.buckets:type_name -> world.HistoryBucket
-	9,  // 40: world.HistoryIndex.events:type_name -> world.HistoryEvent
-	24, // 41: world.HistoryIndex.views:type_name -> world.HistoryIndex.View
-	25, // 42: world.HistoryIndex.chunks:type_name -> world.HistoryIndex.Chunk
-	20, // 43: world.HistoryIndex.Keyframes.entries:type_name -> world.HistoryIndexEntry
-	20, // 44: world.HistoryIndex.Citations.entries:type_name -> world.HistoryIndexEntry
-	26, // 45: world.HistoryIndex.View.accepted:type_name -> google.protobuf.Timestamp
-	26, // 46: world.HistoryIndex.View.keyframe_time:type_name -> google.protobuf.Timestamp
-	26, // 47: world.HistoryIndex.Chunk.start:type_name -> google.protobuf.Timestamp
-	26, // 48: world.HistoryIndex.Chunk.end:type_name -> google.protobuf.Timestamp
-	26, // 49: world.HistoryIndex.Chunk.first_accepted:type_name -> google.protobuf.Timestamp
-	2,  // 50: world.HistoryService.Range:input_type -> world.HistoryRangeRequest
-	16, // 51: world.HistoryService.Replay:input_type -> world.HistoryReplayRequest
-	4,  // 52: world.HistoryService.Lanes:input_type -> world.HistoryLanesRequest
-	8,  // 53: world.HistoryService.Histogram:input_type -> world.HistoryHistogramRequest
-	18, // 54: world.HistoryService.Clear:input_type -> world.HistoryClearRequest
-	13, // 55: world.HistoryService.ReadStream:input_type -> world.HistoryReadStreamRequest
-	3,  // 56: world.HistoryService.Range:output_type -> world.HistoryRangeResponse
-	17, // 57: world.HistoryService.Replay:output_type -> world.HistoryReplayResponse
-	7,  // 58: world.HistoryService.Lanes:output_type -> world.HistoryLanesResponse
-	12, // 59: world.HistoryService.Histogram:output_type -> world.HistoryHistogramResponse
-	19, // 60: world.HistoryService.Clear:output_type -> world.HistoryClearResponse
-	15, // 61: world.HistoryService.ReadStream:output_type -> world.HistoryReadStreamResponse
-	56, // [56:62] is the sub-list for method output_type
-	50, // [50:56] is the sub-list for method input_type
-	50, // [50:50] is the sub-list for extension type_name
-	50, // [50:50] is the sub-list for extension extendee
-	0,  // [0:50] is the sub-list for field type_name
+	27, // 7: world.HistoryInterval.from:type_name -> google.protobuf.Timestamp
+	27, // 8: world.HistoryInterval.until:type_name -> google.protobuf.Timestamp
+	27, // 9: world.HistoryLane.first_seen:type_name -> google.protobuf.Timestamp
+	6,  // 10: world.HistoryLane.alive:type_name -> world.HistoryInterval
+	6,  // 11: world.HistoryLane.current:type_name -> world.HistoryInterval
+	29, // 12: world.HistoryLane.identity:type_name -> world.ClassificationIdentity
+	7,  // 13: world.HistoryLane.children:type_name -> world.HistoryLane
+	7,  // 14: world.HistoryLanesResponse.lanes:type_name -> world.HistoryLane
+	5,  // 15: world.HistoryLanesResponse.kept:type_name -> world.HistoryLanePlace
+	27, // 16: world.HistoryHistogramRequest.from:type_name -> google.protobuf.Timestamp
+	27, // 17: world.HistoryHistogramRequest.until:type_name -> google.protobuf.Timestamp
+	0,  // 18: world.HistoryHistogramRequest.timeline:type_name -> world.HistoryTimeline
+	27, // 19: world.HistoryEvent.at:type_name -> google.protobuf.Timestamp
+	1,  // 20: world.HistoryEvent.kind:type_name -> world.HistoryEventKind
+	29, // 21: world.HistoryEvent.identity:type_name -> world.ClassificationIdentity
+	27, // 22: world.HistoryBucket.from:type_name -> google.protobuf.Timestamp
+	12, // 23: world.HistoryBucket.affiliation:type_name -> world.HistoryAffiliationCounts
+	11, // 24: world.HistoryHistogramResponse.buckets:type_name -> world.HistoryBucket
+	10, // 25: world.HistoryHistogramResponse.events:type_name -> world.HistoryEvent
+	30, // 26: world.HistoryReadStreamRequest.component:type_name -> world.EntityComponent
+	27, // 27: world.HistoryReadStreamRequest.from:type_name -> google.protobuf.Timestamp
+	27, // 28: world.HistoryReadStreamRequest.until:type_name -> google.protobuf.Timestamp
+	0,  // 29: world.HistoryReadStreamRequest.timeline:type_name -> world.HistoryTimeline
+	31, // 30: world.RecordedSample.event:type_name -> world.EntityChangeEvent
+	32, // 31: world.RecordedSample.citing:type_name -> world.Entity
+	15, // 32: world.HistoryReadStreamResponse.samples:type_name -> world.RecordedSample
+	27, // 33: world.HistoryReplayRequest.at:type_name -> google.protobuf.Timestamp
+	28, // 34: world.HistoryReplayRequest.filter:type_name -> world.EntityFilter
+	0,  // 35: world.HistoryReplayRequest.timeline:type_name -> world.HistoryTimeline
+	27, // 36: world.HistoryReplayResponse.at:type_name -> google.protobuf.Timestamp
+	32, // 37: world.HistoryReplayResponse.entities:type_name -> world.Entity
+	31, // 38: world.HistoryReplayResponse.changes:type_name -> world.EntityChangeEvent
+	27, // 39: world.HistoryIndexEntry.time:type_name -> google.protobuf.Timestamp
+	23, // 40: world.HistoryIndex.keyframes:type_name -> world.HistoryIndex.Keyframes
+	24, // 41: world.HistoryIndex.citations:type_name -> world.HistoryIndex.Citations
+	11, // 42: world.HistoryIndex.buckets:type_name -> world.HistoryBucket
+	10, // 43: world.HistoryIndex.events:type_name -> world.HistoryEvent
+	25, // 44: world.HistoryIndex.views:type_name -> world.HistoryIndex.View
+	26, // 45: world.HistoryIndex.chunks:type_name -> world.HistoryIndex.Chunk
+	21, // 46: world.HistoryIndex.Keyframes.entries:type_name -> world.HistoryIndexEntry
+	21, // 47: world.HistoryIndex.Citations.entries:type_name -> world.HistoryIndexEntry
+	27, // 48: world.HistoryIndex.View.accepted:type_name -> google.protobuf.Timestamp
+	27, // 49: world.HistoryIndex.View.keyframe_time:type_name -> google.protobuf.Timestamp
+	27, // 50: world.HistoryIndex.Chunk.start:type_name -> google.protobuf.Timestamp
+	27, // 51: world.HistoryIndex.Chunk.end:type_name -> google.protobuf.Timestamp
+	27, // 52: world.HistoryIndex.Chunk.first_accepted:type_name -> google.protobuf.Timestamp
+	2,  // 53: world.HistoryService.Range:input_type -> world.HistoryRangeRequest
+	17, // 54: world.HistoryService.Replay:input_type -> world.HistoryReplayRequest
+	4,  // 55: world.HistoryService.Lanes:input_type -> world.HistoryLanesRequest
+	9,  // 56: world.HistoryService.Histogram:input_type -> world.HistoryHistogramRequest
+	19, // 57: world.HistoryService.Clear:input_type -> world.HistoryClearRequest
+	14, // 58: world.HistoryService.ReadStream:input_type -> world.HistoryReadStreamRequest
+	3,  // 59: world.HistoryService.Range:output_type -> world.HistoryRangeResponse
+	18, // 60: world.HistoryService.Replay:output_type -> world.HistoryReplayResponse
+	8,  // 61: world.HistoryService.Lanes:output_type -> world.HistoryLanesResponse
+	13, // 62: world.HistoryService.Histogram:output_type -> world.HistoryHistogramResponse
+	20, // 63: world.HistoryService.Clear:output_type -> world.HistoryClearResponse
+	16, // 64: world.HistoryService.ReadStream:output_type -> world.HistoryReadStreamResponse
+	59, // [59:65] is the sub-list for method output_type
+	53, // [53:59] is the sub-list for method input_type
+	53, // [53:53] is the sub-list for extension type_name
+	53, // [53:53] is the sub-list for extension extendee
+	0,  // [0:53] is the sub-list for field type_name
 }
 
 func init() { file_history_proto_init() }
@@ -2053,14 +2327,14 @@ func file_history_proto_init() {
 	}
 	file_components_proto_init()
 	file_world_proto_init()
-	file_history_proto_msgTypes[14].OneofWrappers = []any{}
+	file_history_proto_msgTypes[15].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_history_proto_rawDesc), len(file_history_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   24,
+			NumMessages:   25,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

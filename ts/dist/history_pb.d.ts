@@ -56,6 +56,15 @@ export declare const HistoryRangeResponseSchema: GenMessage<HistoryRangeResponse
  * The lanes of the entities matching filter within [from, until]: when each
  * was alive, computed from the history without sending every version.
  *
+ * Lanes come newest first: by the end of their last alive interval, latest
+ * first, then by first_seen, latest first, then by id (a taxonomy lane: by
+ * taxonomy). A lane alive nowhere in the range is left out.
+ * The limits are the caller's: what it expects to draw (unset, a default that
+ * is safe to send). An answer holds at
+ * most limit lanes, each with at most children_limit children, each of those
+ * with at most children_limit of its own, and each of them at most
+ * interval_limit intervals in alive and as many in current.
+ *
  * @generated from message world.HistoryLanesRequest
  */
 export declare type HistoryLanesRequest = Message<"world.HistoryLanesRequest"> & {
@@ -80,11 +89,65 @@ export declare type HistoryLanesRequest = Message<"world.HistoryLanesRequest"> &
   timeline: HistoryTimeline;
 
   /**
-   * at most this many entities, 0 or more than 500: 500
+   * at most this many lanes, the newest; 0: 500. With by_detector, the lanes
+   * at the top (detectors, and entities produced by none), of however many
+   * entities. The others are on the next page (next_page_token).
    *
    * @generated from field: uint32 limit = 5;
    */
   limit: number;
+
+  /**
+   * the entities a detector produced (see HistoryLane.detector_id) come as
+   * one lane of that detector, with a lane a taxonomy under it (see
+   * HistoryLane.children)
+   *
+   * @generated from field: bool by_detector = 6;
+   */
+  byDetector: boolean;
+
+  /**
+   * with by_detector: the detectors whose taxonomy lanes also hold the lanes
+   * of their entities
+   *
+   * @generated from field: repeated string expand = 7;
+   */
+  expand: string[];
+
+  /**
+   * at most this many intervals in each of a lane's alive and current; 0:
+   * 1000. Past it, the shortest gaps between its intervals close first, so a
+   * lane is never shown not alive where it was. current stays within alive.
+   *
+   * @generated from field: uint32 interval_limit = 8;
+   */
+  intervalLimit: number;
+
+  /**
+   * at most this many children of each lane, the newest; 0: 100. The others
+   * are on the lane's children page (HistoryLane.children_page_token).
+   *
+   * @generated from field: uint32 children_limit = 9;
+   */
+  childrenLimit: number;
+
+  /**
+   * the page after a previous answer: its next_page_token, or a lane's
+   * children_page_token (then the lanes are that lane's children). The rest
+   * of the request is as for that answer; limit may differ.
+   *
+   * @generated from field: string page_token = 10;
+   */
+  pageToken: string;
+
+  /**
+   * the entities whose lanes are sent whatever the limits, in their place
+   * (on every page): with by_detector, in each detector's lane they are in,
+   * their taxonomy lane shown with its entities. Where they are: kept.
+   *
+   * @generated from field: repeated string keep = 11;
+   */
+  keep: string[];
 };
 
 /**
@@ -92,6 +155,35 @@ export declare type HistoryLanesRequest = Message<"world.HistoryLanesRequest"> &
  * Use `create(HistoryLanesRequestSchema)` to create a new message.
  */
 export declare const HistoryLanesRequestSchema: GenMessage<HistoryLanesRequest>;
+
+/**
+ * Where an entity's lane is in a Lanes answer: at the top (detector_id
+ * empty), or in that detector's lane, in the lane of that taxonomy.
+ *
+ * @generated from message world.HistoryLanePlace
+ */
+export declare type HistoryLanePlace = Message<"world.HistoryLanePlace"> & {
+  /**
+   * @generated from field: string entity_id = 1;
+   */
+  entityId: string;
+
+  /**
+   * @generated from field: string detector_id = 2;
+   */
+  detectorId: string;
+
+  /**
+   * @generated from field: string taxonomy = 3;
+   */
+  taxonomy: string;
+};
+
+/**
+ * Describes the message world.HistoryLanePlace.
+ * Use `create(HistoryLanePlaceSchema)` to create a new message.
+ */
+export declare const HistoryLanePlaceSchema: GenMessage<HistoryLanePlace>;
 
 /**
  * @generated from message world.HistoryInterval
@@ -131,6 +223,23 @@ export declare type HistoryLane = Message<"world.HistoryLane"> & {
   label: string;
 
   /**
+   * when it appeared: its Lifetime.from (else fresh) as of its last
+   * version in the range, not clipped to the range. Of a detector's or
+   * taxonomy's lane, its entities' earliest.
+   *
+   * @generated from field: google.protobuf.Timestamp first_seen = 11;
+   */
+  firstSeen?: Timestamp | undefined;
+
+  /**
+   * of a detector's or taxonomy's lane, how many entities it holds (in all,
+   * whatever children_limit)
+   *
+   * @generated from field: uint32 entities = 12;
+   */
+  entities: number;
+
+  /**
    * alive: each version's Lifetime.from (else fresh) to its until, or until
    * the next version takes over or it expires; merged, clipped to the range
    *
@@ -151,6 +260,56 @@ export declare type HistoryLane = Message<"world.HistoryLane"> & {
    * @generated from field: world.ClassificationIdentity identity = 5;
    */
   identity: ClassificationIdentity;
+
+  /**
+   * what produced it: its last detection.detectorEntityId in the range, else
+   * its last track.tracker, else empty
+   *
+   * @generated from field: string detector_id = 6;
+   */
+  detectorId: string;
+
+  /**
+   * its last classification taxonomy in the range (the first with a kind), as
+   * the names of the fields set from ClassificationTaxonomy down, joined by
+   * dots, e.g. "vehicle.unmanned.air"; else empty
+   *
+   * @generated from field: string taxonomy = 7;
+   */
+  taxonomy: string;
+
+  /**
+   * With by_detector, the lanes are one deep: each detector is one lane,
+   * with a lane a taxonomy under it, with the entities under that. A
+   * detector's lane: entity_id is the detector, label its last label in the
+   * range (else, past what the server keeps of the entities that are not
+   * lanes, its label now; else its id), alive and current where any of its
+   * entities was, identity the most severe of theirs, and children a lane a
+   * taxonomy of them, newest first. Its entities are those it produced, and
+   * when it is an entity itself (that matches the filter), that one too: a
+   * detector another produced is in both their lanes. A taxonomy's lane has
+   * detector_id and taxonomy set, no entity_id, and when its detector is
+   * expanded or it holds an entity kept, its entities' lanes as children. A
+   * group's alive, current and identity are of all its entities,
+   * children_limit or not. An entity neither produced by a detector nor one
+   * is a lane at the top.
+   *
+   * @generated from field: repeated world.HistoryLane children = 8;
+   */
+  children: HistoryLane[];
+
+  /**
+   * how many children are left out by children_limit, and the page of them:
+   * a request with this as its page_token. Empty when none are.
+   *
+   * @generated from field: uint32 children_omitted = 9;
+   */
+  childrenOmitted: number;
+
+  /**
+   * @generated from field: string children_page_token = 10;
+   */
+  childrenPageToken: string;
 };
 
 /**
@@ -164,18 +323,34 @@ export declare const HistoryLaneSchema: GenMessage<HistoryLane>;
  */
 export declare type HistoryLanesResponse = Message<"world.HistoryLanesResponse"> & {
   /**
-   * in order of first appearance
+   * newest first
    *
    * @generated from field: repeated world.HistoryLane lanes = 1;
    */
   lanes: HistoryLane[];
 
   /**
-   * more entities matched than the limit; the others are left out
+   * how many lanes there are, on every page: at the top, or the children of
+   * the lane paged
    *
-   * @generated from field: bool capped = 2;
+   * @generated from field: uint32 total = 3;
    */
-  capped: boolean;
+  total: number;
+
+  /**
+   * the next page: a request with this as its page_token. Empty: none.
+   *
+   * @generated from field: string next_page_token = 4;
+   */
+  nextPageToken: string;
+
+  /**
+   * where the lanes of the entities kept are, in the order of keep: one place
+   * each lane of one (none for one alive nowhere in the range)
+   *
+   * @generated from field: repeated world.HistoryLanePlace kept = 5;
+   */
+  kept: HistoryLanePlace[];
 };
 
 /**
